@@ -305,7 +305,7 @@ const actions = {
 
   async getOnlineRoom(db, a) {
     const code = codeOf(a);
-    // 對戰中約 80ms 輪詢一次：房間/玩家/快照三張表平行查，不串行等三趟。
+    // 對戰中約 50ms 輪詢一次：房間/玩家/快照三張表平行查，不串行等三趟。
     const [room, playersRes, snapRow] = await Promise.all([
       db.prepare("SELECT * FROM online_rooms WHERE code = ?").bind(code).first(),
       db.prepare("SELECT * FROM online_players WHERE room_code = ? ORDER BY slot ASC")
@@ -330,10 +330,25 @@ const actions = {
   async updateOnlineInput(db, a) {
     const code = codeOf(a), token = tokenOf(a);
     if (typeof a.input !== "string" || a.input.length > 1200) bad("參數不正確：input");
-    const res = await db.prepare(
-      `UPDATE online_players SET input = ?, updated_at = ?
-       WHERE room_code = ? AND token = ?`,
-    ).bind(a.input, Date.now(), code, token).run();
+    let seq = 0;
+    try {
+      const parsed = JSON.parse(a.input);
+      if (typeof parsed.seq === "number") seq = parsed.seq;
+    } catch { /* 舊版客人沒帶序號：照舊無條件寫入 */ }
+    // 平行送出的舊輸入晚到不得蓋掉新輸入，否則房主把客人角色
+    // 往舊方向帶、客人畫面跟著回朔。條件寫在 UPDATE 裡原子判定。
+    const res = seq > 0
+      ? await db.prepare(
+          `UPDATE online_players SET input = ?, updated_at = ?
+           WHERE room_code = ? AND token = ?
+             AND (case when length(input) = 0 then 0
+                  else coalesce(cast(json_extract(input, '$.seq') as integer), 0)
+                end) < ?`,
+        ).bind(a.input, Date.now(), code, token, seq).run()
+      : await db.prepare(
+          `UPDATE online_players SET input = ?, updated_at = ?
+           WHERE room_code = ? AND token = ?`,
+        ).bind(a.input, Date.now(), code, token).run();
     return { ok: (res.meta?.changes ?? 0) > 0 };
   },
 
@@ -341,9 +356,9 @@ const actions = {
     const code = codeOf(a), token = tokenOf(a);
     const seq = reqInt(a.seq, 0, Number.MAX_SAFE_INTEGER, "seq");
     if (typeof a.data !== "string" || a.data.length > 160000) bad("參數不正確：data");
-    // 快照約 80ms 一份：只查房主 token 驗身分，不撈整房玩家。
+    // 快照約 50ms 一份：只查房主 token 驗身分，不撈整房玩家。
     const room = await db.prepare(
-      "SELECT host_token FROM online_rooms WHERE code = ?",
+      "SELECT host_token, updated_at FROM online_rooms WHERE code = ?",
     ).bind(code).first();
     if (!room || room.host_token !== token) return { ok: false };
     const now = Date.now();
@@ -351,10 +366,11 @@ const actions = {
       `INSERT INTO online_snapshots (room_code, seq, data, updated_at)
        VALUES (?, ?, ?, ?)
        ON CONFLICT(room_code) DO UPDATE SET
-         seq = excluded.seq, data = excluded.data, updated_at = excluded.updated_at`,
+         seq = excluded.seq, data = excluded.data, updated_at = excluded.updated_at
+       WHERE online_snapshots.seq < excluded.seq`,
     ).bind(code, seq, a.data, now).run();
-    // 房主心跳每 20 份快照才寫一次，不必每份多兩趟寫入拖慢快照本身。
-    if (seq % 20 === 1) {
+    // 房主心跳約每秒寫一次，不必每份多兩趟寫入拖慢快照本身。
+    if (now - room.updated_at > 1000) {
       await Promise.all([
         db.prepare(
           "UPDATE online_players SET updated_at = ? WHERE room_code = ? AND token = ?",
