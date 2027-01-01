@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "echo \"no build needed: static files are deployed as-is\"",
     "db:create": "wrangler d1 create shangban-db",
     "db:migrate:remote": "wrangler d1 migrations apply shangban-db --remote",
     "db:migrate:local": "wrangler d1 migrations apply shangban-db --local",

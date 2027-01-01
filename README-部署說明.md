@@ -10,7 +10,7 @@
 | `assets/` | JS、CSS、立繪／場地圖 jpg、快遞歌 mp3 |
 | `_worker.js` | 後端：12 個連線／排行榜 actions（POST `/actions`） |
 | `_routes.json` | 只讓 `/actions` 進 Worker，靜態檔直接由 Pages 送 |
-| `wrangler.toml` | Pages＋D1 綁定設定（部署前填 database_id） |
+| `wrangler.toml` | Pages＋D1 綁定設定（不要填假的 database_id 佔位符，會讓部署失敗） |
 | `migrations/0001_init.sql`、`schema.sql` | D1 資料表（同一份 schema） |
 | `package.json` | wrangler 指令捷徑 |
 | `icon.webp` | 遊戲圖示 |
@@ -18,7 +18,22 @@
 
 後端 12 個 actions：`createOnlineRoom`、`joinOnlineRoom`、`getOnlineRoom`、`startOnlineRoom`、`leaveOnlineRoom`、`backToOnlineLobby`、`updateOnlineSelf`、`updateOnlineAi`、`updateOnlineInput`、`updateOnlineSnapshot`、`recordResult`、`getStats`。
 
-## 部署步驟（推薦：Wrangler CLI）
+## 部署步驟（GitHub → Cloudflare Pages Git 部署）
+
+Cloudflare 後台 Workers & Pages → Create → Pages → Connect to Git，選這個 repo，production branch `main`，設定照下面填：
+
+- **Build command：留空**（不要填 `npm run build` 以外的東西；本專案沒有建置步驟，靜態檔直接部署）
+- **Deploy command：留空**（Pages Git 部署會自己部署；不要填 `wrangler deploy`，那是 Worker 用的，會失敗）
+- **Build output directory：`/`**（repo 根目錄，`index.html` 在最上層）
+- Root directory：留空（`/`）
+
+D1 綁定：`wrangler.toml` 已宣告 binding `DB` → database_name `shangban-db`，且不寫 database_id，新版 wrangler 部署時會自動建立/綁定。因為 wrangler.toml 是 Pages 設定的 source of truth，Dashboard 的 Bindings 頁會顯示唯讀，這是正常的，不要在 Dashboard 另外加。部署後：
+
+1. 開 `https://<專案名>.pages.dev/actions`，確認 `dbBound:true`。若 `dbBound:false`：到 Dashboard 建 D1 資料庫 `shangban-db`，把它的真實 database_id（UUID）加回 wrangler.toml 的 `[[d1_databases]]` 區塊再 push，不要填假佔位符。
+2. 建表（migration）：本機跑 `npx wrangler d1 migrations apply shangban-db --remote`，或在 Dashboard D1 → shangban-db → Console 貼上 `schema.sql` 全文執行。
+3. 再開 `/actions` 與首頁驗證，雙人建房加入測試連線。
+
+## 部署步驟（替代：Wrangler CLI）
 
 前置：Cloudflare 帳號、Node.js 18 以上。解壓縮後在資料夾內執行：
 
@@ -33,7 +48,7 @@ npx wrangler login     # 登入 Cloudflare
 npx wrangler d1 create shangban-db
 ```
 
-輸出會給一組 `database_id`。把 `wrangler.toml` 裡的 `REPLACE_WITH_YOUR_D1_DATABASE_ID` 換成該 id（binding 名稱 `DB` 不要改，後端靠它找資料庫）。
+輸出會給一組 `database_id`。`wrangler.toml` 預設不寫 database_id（新版 wrangler 會依 database_name 自動綁定）；只有部署後 `/actions` 顯示 `dbBound:false` 時，才把真實 id 加進 `[[d1_databases]]` 區塊。千萬不要填假佔位符，wrangler 驗證會失敗。binding 名稱 `DB` 不要改，後端靠它找資料庫。
 
 ### 2. 建立資料表
 
