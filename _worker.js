@@ -333,7 +333,8 @@ const actions = {
     let seq = 0;
     try {
       const parsed = JSON.parse(a.input);
-      if (typeof parsed.seq === "number") seq = parsed.seq;
+      if (typeof parsed.s === "number") seq = parsed.s;
+      else if (typeof parsed.seq === "number") seq = parsed.seq;
     } catch { /* 舊版客人沒帶序號：照舊無條件寫入 */ }
     // 平行送出的舊輸入晚到不得蓋掉新輸入，否則房主把客人角色
     // 往舊方向帶、客人畫面跟著回朔。條件寫在 UPDATE 裡原子判定。
@@ -342,7 +343,7 @@ const actions = {
           `UPDATE online_players SET input = ?, updated_at = ?
            WHERE room_code = ? AND token = ?
              AND (case when length(input) = 0 then 0
-                  else coalesce(cast(json_extract(input, '$.seq') as integer), 0)
+                  else coalesce(cast(coalesce(json_extract(input, '$.s'), json_extract(input, '$.seq')) as integer), 0)
                 end) < ?`,
         ).bind(a.input, Date.now(), code, token, seq).run()
       : await db.prepare(
