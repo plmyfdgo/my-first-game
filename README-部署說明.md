@@ -1,4 +1,17 @@
-# 上班也要打一場 — Cloudflare Pages 完整版部署說明
+# 上班也要打一場 — Cloudflare 部署說明（Workers Builds 優先）
+
+## 部署步驟（GitHub → Cloudflare Workers Builds）
+
+repo 已改成 Worker＋Static Assets，Workers Builds 表單照下面填：
+
+- **Build command：留空**
+- **Deploy command：`npx wrangler deploy`**（必填，填這行）
+- **Preview command：`npx wrangler preview`**（保持預設即可）
+- Root directory：留空（`/`）
+
+部署後開 `https://my-first-game.<你的subdomain>.workers.dev/actions`，確認 `dbBound:true`；再建表：本機 `npx wrangler d1 migrations apply shangban-db --remote`，或 Dashboard D1 → shangban-db → Console 貼 `schema.sql` 全文執行。之後開首頁雙人建房驗證連線。
+
+---
 
 這包是完整版：前端（小寫 `index.html`＋`assets/`）＋後端（`_worker.js`，Pages advanced mode）＋資料庫（Cloudflare D1）。雙人連線對戰、辦公室 RPG 三人連線、三方領地戰連線、排行榜戰績全部保留，行為與原 Muse 空間一致。3D 是 three.js 程式即時建模，沒有 `.glb` 模型檔；圖片（羊咩咩立繪、場地圖）與音效（快遞歌 mp3）都在 `assets/`，全部相對路徑（`./assets/...`），前端 API 打同網域 `./actions`，沒有本機路徑或 Muse 暫存網址。
 

@@ -1,10 +1,14 @@
-# 上班也要打一場 — Cloudflare Pages 設定
-# D1 不要填假的 database_id 佔位符：佔位符會讓 wrangler 驗證失敗、部署中斷。
-# 不寫 database_id 時，新版 wrangler 部署會依 database_name 自動建立/綁定 shangban-db。
-# 若部署後 /actions 顯示 dbBound:false，再把真實 database_id（UUID）加回 [[d1_databases]]。
-name = "shangban-da-yi-chang"
-pages_build_output_dir = "."
+# 上班也要打一場 — Cloudflare Workers（Static Assets）＋ Pages 共用設定
+# Workers Builds：Build command 留空、Deploy command 填 npx wrangler deploy
+# D1 不要填假的 database_id：不寫時新版 wrangler 會依 database_name 自動建立/綁定。
+name = "my-first-game"
+main = "_worker.js"
 compatibility_date = "2025-01-01"
+
+[assets]
+directory = "."
+binding = "ASSETS"
+run_worker_first = ["/actions"]
 
 [[d1_databases]]
 binding = "DB"
