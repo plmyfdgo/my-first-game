@@ -9,7 +9,7 @@ repo 已改成 Worker＋Static Assets，Workers Builds 表單照下面填：
 - **Preview command：`npx wrangler preview`**（保持預設即可）
 - Root directory：留空（`/`）
 
-部署後開 `https://my-first-game.<你的subdomain>.workers.dev/actions`，確認 `dbBound:true`；再建表：本機 `npx wrangler d1 migrations apply shangban-db --remote`，或 Dashboard D1 → shangban-db → Console 貼 `schema.sql` 全文執行。之後開首頁雙人建房驗證連線。
+部署後開 `https://my-first-game.<你的subdomain>.workers.dev/actions`，確認 `dbBound:true` 與 `tablesReady:true`（資料表會在第一次 /actions 請求時自動建立，不用手動建表）。之後開首頁雙人建房驗證連線。
 
 ---
 
@@ -43,7 +43,7 @@ Cloudflare 後台 Workers & Pages → Create → Pages → Connect to Git，選�
 D1 綁定：`wrangler.toml` 已宣告 binding `DB` → database_name `shangban-db`，且不寫 database_id，新版 wrangler 部署時會自動建立/綁定。因為 wrangler.toml 是 Pages 設定的 source of truth，Dashboard 的 Bindings 頁會顯示唯讀，這是正常的，不要在 Dashboard 另外加。部署後：
 
 1. 開 `https://<專案名>.pages.dev/actions`，確認 `dbBound:true`。若 `dbBound:false`：到 Dashboard 建 D1 資料庫 `shangban-db`，把它的真實 database_id（UUID）加回 wrangler.toml 的 `[[d1_databases]]` 區塊再 push，不要填假佔位符。
-2. 建表（migration）：本機跑 `npx wrangler d1 migrations apply shangban-db --remote`，或在 Dashboard D1 → shangban-db → Console 貼上 `schema.sql` 全文執行。
+2. 資料表自動建立：第一次開 /actions 時 Worker 會自動建表（tablesReady:true），不用手動 migration。
 3. 再開 `/actions` 與首頁驗證，雙人建房加入測試連線。
 
 ## 部署步驟（替代：Wrangler CLI）
@@ -90,7 +90,7 @@ npx wrangler pages deploy .
 不想用 CLI 也可以，但 D1 綁定要在後台手動設：
 
 1. 後台 Workers & Pages → Create → Pages → Upload assets，上傳整個解壓縮資料夾（或 zip）。`index.html` 必須在最上層，不要多包一層資料夾。
-2. 後台 D1 → Create database，名稱 `shangban-db`，進 Console 把 `schema.sql` 全文貼上執行建表。
+2. 後台 D1 → Create database，名稱 `shangban-db`（資料表會自動建立，不用貼 SQL）。
 3. 回 Pages 專案 → Settings → Functions → D1 database bindings，新增 binding：Variable name 填 `DB`，選 `shangban-db`，Production 與 Preview 都要設。
 4. 重新部署一次（Deployments → 上傳同一包），綁定才會生效。
 5. 照上面步驟 4 驗證。

@@ -4,6 +4,29 @@
 // 資料庫：D1，binding 名稱必須是 DB（見 wrangler.toml / README）。
 // 12 個 actions 與原 Muse 空間 server/src/actions.ts 行為一致。
 
+
+// 自動建表：第一次 /actions 請求時建立（與 schema.sql 完全一致），不用手動貼 SQL。
+const SCHEMA_STATEMENTS = [
+  "CREATE TABLE IF NOT EXISTS battle_results (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  mode TEXT NOT NULL,\n  player_name TEXT NOT NULL,\n  winner_char TEXT NOT NULL,\n  loser_char TEXT NOT NULL,\n  stage TEXT NOT NULL,\n  rounds INTEGER NOT NULL,\n  arcade_cleared INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
+  "CREATE TABLE IF NOT EXISTS online_rooms (\n  code TEXT PRIMARY KEY,\n  host_token TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'lobby',\n  mode TEXT NOT NULL DEFAULT 'arena',\n  stage_id TEXT NOT NULL DEFAULT '',\n  match_seq INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL,\n  updated_at INTEGER NOT NULL\n)",
+  "CREATE TABLE IF NOT EXISTS online_players (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  room_code TEXT NOT NULL,\n  token TEXT NOT NULL,\n  slot INTEGER NOT NULL,\n  name TEXT NOT NULL,\n  char_id TEXT NOT NULL,\n  is_ai INTEGER NOT NULL DEFAULT 0,\n  x REAL NOT NULL DEFAULT 0,\n  y REAL NOT NULL DEFAULT 0,\n  face_x REAL NOT NULL DEFAULT 1,\n  face_y REAL NOT NULL DEFAULT 0,\n  hp INTEGER NOT NULL DEFAULT 100,\n  max_hp INTEGER NOT NULL DEFAULT 100,\n  atk_seq INTEGER NOT NULL DEFAULT 0,\n  atk_kind INTEGER NOT NULL DEFAULT 0,\n  atk_x REAL NOT NULL DEFAULT 0,\n  atk_y REAL NOT NULL DEFAULT 0,\n  atk_dx REAL NOT NULL DEFAULT 1,\n  atk_dy REAL NOT NULL DEFAULT 0,\n  ko_until INTEGER NOT NULL DEFAULT 0,\n  kills INTEGER NOT NULL DEFAULT 0,\n  deaths INTEGER NOT NULL DEFAULT 0,\n  last_hit_slot INTEGER NOT NULL DEFAULT -1,\n  input TEXT NOT NULL DEFAULT '',\n  jump_z REAL NOT NULL DEFAULT 0,\n  charred_until INTEGER NOT NULL DEFAULT 0,\n  updated_at INTEGER NOT NULL\n)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS online_players_room_slot\n  ON online_players (room_code, slot)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS online_players_room_token\n  ON online_players (room_code, token)",
+  "CREATE TABLE IF NOT EXISTS online_snapshots (\n  room_code TEXT PRIMARY KEY,\n  seq INTEGER NOT NULL DEFAULT 0,\n  data TEXT NOT NULL DEFAULT '',\n  updated_at INTEGER NOT NULL\n)",
+  "CREATE TABLE IF NOT EXISTS stock_room_custom (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL DEFAULT '盟立',\n  code TEXT NOT NULL DEFAULT '3056',\n  updated_at INTEGER NOT NULL DEFAULT 0\n)"
+];
+let tablesReadyPromise = null;
+async function ensureTables(db) {
+  if (!db) return false;
+  if (!tablesReadyPromise) {
+    tablesReadyPromise = (async () => {
+      for (const sql of SCHEMA_STATEMENTS) await db.prepare(sql).run();
+      return true;
+    })().catch((e) => { console.error('ensureTables', e); tablesReadyPromise = null; return false; });
+  }
+  return tablesReadyPromise;
+}
+
 const ONLINE_SLOTS = 3;
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const SPAWNS = [
@@ -493,8 +516,9 @@ export default {
       return env.ASSETS.fetch(request);
     }
     if (request.method === "GET") {
+      const tablesReady = env.DB ? await ensureTables(env.DB) : false;
       return json({ ok: true, service: "shangban-actions",
-        dbBound: Boolean(env.DB) });
+        dbBound: Boolean(env.DB), tablesReady });
     }
     if (request.method !== "POST") return json({ error: "方法不支援" }, 405);
     if (!env.DB) {
@@ -506,6 +530,7 @@ export default {
     } catch {
       return json({ error: "請求格式不正確" }, 400);
     }
+    await ensureTables(env.DB);
     const handler = actions[body?.action];
     if (!handler) return json({ error: "未知的操作" }, 400);
     try {
