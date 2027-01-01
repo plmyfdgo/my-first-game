@@ -305,21 +305,25 @@ const actions = {
 
   async getOnlineRoom(db, a) {
     const code = codeOf(a);
-    const found = await loadRoom(db, code);
-    if (!found) bad("房間不存在或已解散");
-    let snapshot = null;
-    if (a.wantSnapshot) {
-      const row = await db.prepare(
-        "SELECT seq, data, updated_at FROM online_snapshots WHERE room_code = ?",
-      ).bind(code).first();
-      if (row) snapshot = { seq: row.seq, data: row.data, updatedAt: row.updated_at };
-    }
+    // 對戰中約 80ms 輪詢一次：房間/玩家/快照三張表平行查，不串行等三趟。
+    const [room, playersRes, snapRow] = await Promise.all([
+      db.prepare("SELECT * FROM online_rooms WHERE code = ?").bind(code).first(),
+      db.prepare("SELECT * FROM online_players WHERE room_code = ? ORDER BY slot ASC")
+        .bind(code).all(),
+      a.wantSnapshot
+        ? db.prepare("SELECT seq, data, updated_at FROM online_snapshots WHERE room_code = ?")
+            .bind(code).first()
+        : Promise.resolve(null),
+    ]);
+    if (!room) bad("房間不存在或已解散");
     return {
-      code: found.room.code, status: found.room.status,
-      mode: found.room.mode, stageId: found.room.stage_id,
-      matchSeq: found.room.match_seq, serverNow: Date.now(),
-      players: found.players.map((p) => playerOut(p, found.room.host_token)),
-      snapshot,
+      code: room.code, status: room.status,
+      mode: room.mode, stageId: room.stage_id,
+      matchSeq: room.match_seq, serverNow: Date.now(),
+      players: playersRes.results.map((p) => playerOut(p, room.host_token)),
+      snapshot: snapRow
+        ? { seq: snapRow.seq, data: snapRow.data, updatedAt: snapRow.updated_at }
+        : null,
     };
   },
 
@@ -337,8 +341,11 @@ const actions = {
     const code = codeOf(a), token = tokenOf(a);
     const seq = reqInt(a.seq, 0, Number.MAX_SAFE_INTEGER, "seq");
     if (typeof a.data !== "string" || a.data.length > 160000) bad("參數不正確：data");
-    const found = await loadRoom(db, code);
-    if (!found || found.room.host_token !== token) return { ok: false };
+    // 快照約 80ms 一份：只查房主 token 驗身分，不撈整房玩家。
+    const room = await db.prepare(
+      "SELECT host_token FROM online_rooms WHERE code = ?",
+    ).bind(code).first();
+    if (!room || room.host_token !== token) return { ok: false };
     const now = Date.now();
     await db.prepare(
       `INSERT INTO online_snapshots (room_code, seq, data, updated_at)
@@ -346,10 +353,15 @@ const actions = {
        ON CONFLICT(room_code) DO UPDATE SET
          seq = excluded.seq, data = excluded.data, updated_at = excluded.updated_at`,
     ).bind(code, seq, a.data, now).run();
-    await db.prepare(
-      "UPDATE online_players SET updated_at = ? WHERE room_code = ? AND token = ?",
-    ).bind(now, code, token).run();
-    await touchRoom(db, code, now);
+    // 房主心跳每 20 份快照才寫一次，不必每份多兩趟寫入拖慢快照本身。
+    if (seq % 20 === 1) {
+      await Promise.all([
+        db.prepare(
+          "UPDATE online_players SET updated_at = ? WHERE room_code = ? AND token = ?",
+        ).bind(now, code, token).run(),
+        touchRoom(db, code, now),
+      ]);
+    }
     return { ok: true };
   },
 
