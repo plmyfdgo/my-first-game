@@ -1,0 +1,15 @@
+{
+  "name": "shangban-da-yi-chang",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:create": "wrangler d1 create shangban-db",
+    "db:migrate:remote": "wrangler d1 migrations apply shangban-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply shangban-db --local",
+    "dev": "wrangler pages dev .",
+    "deploy": "wrangler pages deploy ."
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

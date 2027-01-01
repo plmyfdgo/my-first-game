@@ -1,0 +1,11 @@
+# 上班也要打一場 — Cloudflare Pages 設定
+# 部署前把 database_id 換成你建立的 D1 資料庫 id（見 README 步驟 2）。
+name = "shangban-da-yi-chang"
+pages_build_output_dir = "."
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shangban-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
